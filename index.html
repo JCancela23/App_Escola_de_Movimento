@@ -237,7 +237,17 @@ function ligarSegTemas(box, sel) {
 const TEMAS_AVALIADOS = ["gatinhar", "saltar"];
 const FERIAS = "Feriado ou férias";
 // "Outro" obriga a explicar (motivoDetalhe)
-const motivoTxt = x => !x ? "" : x.motivo === "Outro" && x.motivoDetalhe ? "Outro: " + x.motivoDetalhe : (x.motivo || "");
+const motivoTxt = x => !x ? "" : x.feriado ? "Feriado: " + x.feriado : x.motivo === "Outro" && x.motivoDetalhe ? "Outro: " + x.motivoDetalhe : (x.motivo || "");
+// Feriados nacionais de Portugal (fixos + móveis a partir da Páscoa). Municipais e pausas do clube registam-se à mão.
+function pascoa(y) { const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451), mes = Math.floor((h + l - 7 * m + 114) / 31), dia = ((h + l - 7 * m + 114) % 31) + 1; return `${y}-${String(mes).padStart(2, "0")}-${String(dia).padStart(2, "0")}`; }
+const _fer = {};
+function feriadosDoAno(y) {
+  if (_fer[y]) return _fer[y];
+  const f = { [`${y}-01-01`]: "Ano Novo", [`${y}-04-25`]: "Dia da Liberdade", [`${y}-05-01`]: "Dia do Trabalhador", [`${y}-06-10`]: "Dia de Portugal", [`${y}-08-15`]: "Assunção de Nossa Senhora", [`${y}-10-05`]: "Implantação da República", [`${y}-11-01`]: "Todos os Santos", [`${y}-12-01`]: "Restauração da Independência", [`${y}-12-08`]: "Imaculada Conceição", [`${y}-12-25`]: "Natal" };
+  const p = pascoa(y); f[somaDias(p, -2)] = "Sexta-feira Santa"; f[p] = "Páscoa"; f[somaDias(p, 60)] = "Corpo de Deus";
+  return (_fer[y] = f);
+}
+const feriado = d => feriadosDoAno(+d.slice(0, 4))[d] || "";
 const MOTIVOS = ["Espaço ocupado", "Treino cancelado", "Jogo da equipa sénior", "Jogo ou torneio", "Poucos atletas", "Atraso do treino", "Feriado ou férias", "Falta de preparador", "Outro"];
 const CORREU = [{ v: 1, t: "Mal" }, { v: 2, t: "Razoável" }, { v: 3, t: "Bem" }, { v: 4, t: "Muito bem" }];
 const ESCALA = { 1: "Não realiza", 2: "Com dificuldade", 3: "Realiza", 4: "Domina" };
@@ -382,6 +392,8 @@ function previstas(de, ate) {
       if (!h) return;
       const alt = S.alteracoes[eid + "_" + d];
       if (alt?.novaData) return; // passou para outro dia
+      const fer = !alt && feriado(d); // feriado nacional: não há sessão (uma alteração registada para esse dia manda)
+      if (fer) return out.push({ equipaId: eid, data: d, hora: h.hora || "", local: h.local || "", duracao: h.duracao || 20, cancelada: true, motivo: FERIAS, motivoDetalhe: fer, feriado: fer, altId: null, original: d });
       out.push({ equipaId: eid, data: d, hora: alt?.novaHora || h.hora || "", local: alt?.novoLocal || h.local || "", duracao: alt?.novaDuracao || h.duracao || 20, mudouHora: !!alt?.novaHora, mudouLocal: !!alt?.novoLocal, cancelada: !!alt?.cancelada, motivoDetalhe: alt?.motivoDetalhe || "", motivo: alt?.motivo || "", altId: alt ? eid + "_" + d : null, original: d });
     });
   }
@@ -426,7 +438,7 @@ function linhaPlano(eid, data) { const av = avalDaSessao(eid, data).map(x => `<s
 function itemPrevista(p) {
   const e = S.equipas[p.equipaId], s = sessaoDe(p);
   const estado = s ? (s.estado === "dada" ? `<span class="chip ok">Realizada · ${s.nAtletas}</span>` : `<span class="chip bad">Não realizada</span>`)
-    : p.cancelada ? `<span class="chip bad">Cancelada</span>` : p.data <= hojeISO() ? `<span class="chip warn">Por registar</span>` : "";
+    : p.feriado ? `<span class="chip">Feriado</span>` : p.cancelada ? `<span class="chip bad">Cancelada</span>` : p.data <= hojeISO() ? `<span class="chip warn">Por registar</span>` : "";
   const quem = s?._por ? " · registada por " + esc(nomeDeEmail(s._por).split(" ")[0]) : "";
   const porque = s?.estado === "nao_dada" ? `<span class="m bad">Porquê: ${esc(motivoTxt(s) || "sem motivo indicado")}</span>` : "";
   const extra = p.mudada && !p.cancelada ? ` · mudada de ${dataCurta(p.mudada)}${p.motivo ? " (" + esc(motivoTxt(p)) + ")" : ""}` : p.cancelada ? ` · ${esc(motivoTxt(p))}` : "";
@@ -854,7 +866,7 @@ function viewHoje() {
   const prev = previstas(seg, dom).filter(p => !p.cancelada || !sessaoDe(p));
   Object.entries(S.sessoes).forEach(([id, x]) => { if (x.data >= seg && x.data <= dom && EQ()[x.equipaId] && !prev.some(p => p.equipaId === x.equipaId && p.data === x.data)) prev.push({ equipaId: x.equipaId, data: x.data, hora: x.hora || "", local: x.local || "", duracao: x.duracao || 20, original: x.data }); });
   prev.sort((x, y) => x.data.localeCompare(y.data) || (x.hora || "").localeCompare(y.hora || ""));
-  const est = prev.map(p => { const x = sessaoDe(p); return x ? x.estado : p.cancelada ? "nao_dada" : p.data <= hoje ? "porReg" : "prevista"; });
+  const est = prev.map(p => { const x = sessaoDe(p); return x ? x.estado : p.feriado ? "feriado" : p.cancelada ? "nao_dada" : p.data <= hoje ? "porReg" : "prevista"; });
   const n = k => est.filter(e => e === k).length;
   let html = viewMinhasTarefas() + viewAgendaHoje(seg, dom) + `<section><div class="sec-h"><h2>${hojeOffset === 0 ? "Esta semana" : hojeOffset === -1 ? "Semana passada" : hojeOffset === 1 ? "Próxima semana" : "Semana"}</h2><span class="sub">${dataCurta(seg).slice(4)} a ${dataCurta(dom).slice(4)}</span></div>
     <div class="row"><button class="btn" data-hsem="-1" aria-label="Semana anterior">‹ Anterior</button>${hojeOffset ? `<button class="btn ghost" data-hsem="0">Esta semana</button>` : ""}<button class="btn" data-hsem="1" aria-label="Semana seguinte">Seguinte ›</button></div>
@@ -1911,7 +1923,7 @@ function viewSemana() {
     doDia.forEach(p => {
       const e = S.equipas[p.equipaId] || {}, s = sessaoDe(p), pf = pfDe(p), cor = corMod(e.modalidade);
       const alterada = p.cancelada || p.mudada || p.mudouLocal || p.mudouHora;
-      const estado = s ? (s.estado === "dada" ? `<span class="wk-st ok">✓ realizada</span>` : `<span class="wk-st bad">não realizada</span>`) : p.cancelada ? `<span class="wk-st bad">não há</span>` : alterada ? `<span class="wk-st warn">alterada</span>` : "";
+      const estado = s ? (s.estado === "dada" ? `<span class="wk-st ok">✓ realizada</span>` : `<span class="wk-st bad">não realizada</span>`) : p.feriado ? `<span class="wk-st warn">feriado</span>` : p.cancelada ? `<span class="wk-st bad">não há</span>` : alterada ? `<span class="wk-st warn">alterada</span>` : "";
       html += `<button class="wk-card${p.cancelada ? " off" : ""}" style="--c:${cor}" data-act="alterar" data-id="${p.equipaId}" data-data="${p.original}" title="${p.motivo ? esc(motivoTxt(p)) : "Alterar hora, local ou dia"}">
         <span class="wk-hora">${esc(horaStd(p.hora) || "—")}<span class="m">–${minFim(p.hora, p.duracao)}</span></span>
         <span class="wk-mod">${esc(e.modalidade || "")}</span>${e.escalao ? `<span class="m">${esc(e.escalao)}</span>` : ""}
