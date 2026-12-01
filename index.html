@@ -458,7 +458,7 @@ function itemPrevista(p) {
       ${s ? `<button class="btn" data-act="verSessao" data-id="${s.id}">Ver registo</button>` : p.cancelada || p.data > hojeISO() ? "" : `<button class="btn primary" data-act="registarPrev" data-id="${p.equipaId}" data-data="${p.data}">Registar</button>`}
       ${s ? "" : `<button class="btn ghost" data-act="alterar" data-id="${p.equipaId}" data-data="${p.original}">Alterar</button>`}
       ${p.cancelada ? "" : planoDaSessao(p.equipaId, p.data) ? `<button class="btn" data-act="planoSessao" data-id="${p.equipaId}" data-data="${p.data}">Ver plano</button>` : podeGerir() ? `<button class="btn ghost" data-act="planoSessao" data-id="${p.equipaId}" data-data="${p.data}">Plano ou avaliação</button>` : `<span class="m">Sem plano</span>`}</div>`
-      : s ? `<button class="btn ghost" data-act="verSessao" data-id="${s.id}" style="justify-self:start">Ver sessão</button>` : ""}
+      : s ? `<button class="btn ghost" data-act="verSessao" data-id="${s.id}" style="justify-self:start">Ver sessão</button>` : !p.cancelada && planoDaSessao(p.equipaId, p.data) ? `<button class="btn ghost" data-act="planoSessao" data-id="${p.equipaId}" data-data="${p.data}" style="justify-self:start">Ver plano</button>` : ""}
   </div>`;
 }
 function formAlteracao(equipaId, data) {
@@ -1075,11 +1075,12 @@ function verSessao(id) {
   const s = { id, ...S.sessoes[id] };
   if (podeEscrever()) return formSessao(s);
   const exs = (s.exercicios || []).map(x => S.exercicios[x]?.nome).filter(Boolean);
+  const plR = S.planos[planoRegistadoId(s)], feito = s.estado === "dada" && ((s.itens || []).some(i => S.exercicios[i.exercicioId]) ? { ...(plR || {}), itens: s.itens } : plR);
   abrirFolha(`<h2>${esc(equipaNome(s.equipaId))}</h2>
     <div class="row"><span class="m">${dataCurta(s.data)}${s.hora ? " · " + esc(s.hora) : ""}${s.local ? " · " + esc(s.local) : ""}${s.duracao ? " · " + s.duracao + " min" : ""}</span>${chipTema(temasDe(s))}</div>
     ${s.estado === "dada" ? `<div class="stats" style="grid-template-columns:1fr 1fr"><div class="stat"><b>${s.nAtletas}</b><span>Atletas</span></div><div class="stat"><b style="font-size:22px">${CORREU.find(c => c.v === s.correu)?.t || "—"}</b><span>Como correu</span></div></div>
       ${planoRegistadoId(s) || s.avaliacao?.length ? `<div class="field"><span class="lbl">Sessão</span>${linhaPlano(s.equipaId, s.data)}</div>` : ""}
-      ${exs.length ? `<div class="field"><span class="lbl">Exercícios</span><span>${exs.map(esc).join(", ")}</span></div>` : ""}
+      ${feito ? `<div class="field"><span class="lbl">O que foi feito</span><span class="m">Toque nos vídeos para ver cada exercício.</span></div>${htmlPlano(feito)}` : exs.length ? `<div class="field"><span class="lbl">Exercícios</span><span>${exs.map(esc).join(", ")}</span></div>` : ""}
       ${s.resumo ? `<div class="field"><span class="lbl">Resumo</span><span>${esc(s.resumo)}</span></div>` : ""}`
       : `<div class="field"><span class="lbl">Não foi realizada</span><span>${esc(motivoTxt(s))}</span></div>`}
     <div class="actions"><button class="btn" data-close>Fechar</button></div>`);
