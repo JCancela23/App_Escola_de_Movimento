@@ -319,18 +319,24 @@ function chipTema(t) { return [].concat(t || []).filter(x => TEMAS[x]).map(x => 
 // Três maneiras de usar: coordenação (tudo), preparador físico (regista) e consulta (pais, treinadores, direção)
 let vistaComo = null; // a coordenação pode pré-visualizar as outras maneiras
 // Administrador (só o João): também Acessos, Reuniões, Relatórios e Histórico
-const VISTAS = { dono: "Administrador", admin: "Coordenação", write: "Preparador físico", direcao: "Direção (só leitura)", view: "Pais e treinadores" };
+const VISTAS = { dono: "Administrador", admin: "Coordenação", write: "Preparador físico", direcao: "Direção (só leitura)", modalidade: "Responsável de modalidade (só a sua)" };
+let vistaMods = []; // modalidades escolhidas ao pré-visualizar o papel "modalidade"
+const minhasMods = () => nivel() !== "modalidade" ? null : vistaComo ? vistaMods : (role.mods || []);
 const nivel = () => role.nivel === "dono" && vistaComo ? vistaComo : role.nivel;
-const podeEscrever = () => nivel() !== "view" && nivel() !== "direcao";
+const podeEscrever = () => !["view", "direcao", "modalidade"].includes(nivel());
+const eModalidade = () => nivel() === "modalidade";
 const eDirecao = () => nivel() === "direcao";
 const podeGerir = () => nivel() === "admin" || nivel() === "dono";
 const eDono = () => nivel() === "dono";
-const TABS = { direcao: ["hoje", "sessoes", "avaliacoes", "relatorio", "mais"], dono: ["hoje", "sessoes", "exercicios", "avaliacoes", "relatorio", "mais"], admin: ["hoje", "sessoes", "exercicios", "avaliacoes", "mais"], write: ["hoje", "sessoes", "exercicios", "avaliacoes", "mais"], view: ["mes", "temas", "exercicios", "avaliacoes"] };
+const TABS = { direcao: ["hoje", "sessoes", "avaliacoes", "relatorio", "mais"], dono: ["hoje", "sessoes", "exercicios", "avaliacoes", "relatorio", "mais"], admin: ["hoje", "sessoes", "exercicios", "avaliacoes", "mais"], write: ["hoje", "sessoes", "exercicios", "avaliacoes", "mais"], view: ["mes", "temas", "exercicios", "avaliacoes"], modalidade: ["hoje", "sessoes", "avaliacoes", "mais"] };
 function escolherVista() {
   const el = abrirFolha(`<h2>Ver a app como</h2><span class="m">Para confirmar o que cada pessoa vê. Nada muda nos dados.</span>
     <div class="list">${Object.entries(VISTAS).map(([k, t]) => `<button class="item" data-vista="${k}"><div class="row"><span class="t">${t}</span>${nivel() === k ? `<span class="chip ok">atual</span>` : ""}</div></button>`).join("")}</div>
     <div class="actions"><button class="btn" data-close>Fechar</button></div>`);
-  el.addEventListener("click", ev => { const b = ev.target.closest("[data-vista]"); if (!b) return; vistaComo = b.dataset.vista === "dono" ? null : b.dataset.vista; fecharFolha(); tab = TABS[nivel()][0]; render(); scrollTo(0, 0); });
+  el.addEventListener("click", ev => { const b = ev.target.closest("[data-vista]"); if (!b) return;
+    if (b.dataset.vista === "modalidade") { const ms = modalidades(); el.querySelector(".list").innerHTML = `<span class="lbl">Qual modalidade?</span>` + ms.map(m => `<button class="item" data-vmod="${esc(m)}"><span class="t">${esc(m)}</span></button>`).join(""); return; }
+    vistaComo = b.dataset.vista === "dono" ? null : b.dataset.vista; fecharFolha(); tab = TABS[nivel()][0]; render(); scrollTo(0, 0); });
+  el.addEventListener("click", ev => { const b = ev.target.closest("[data-vmod]"); if (!b) return; vistaComo = "modalidade"; vistaMods = [b.dataset.vmod]; fecharFolha(); tab = "hoje"; render(); scrollTo(0, 0); });
 }
 
 function toast(msg) {
@@ -374,9 +380,9 @@ function renderHeader() {
   h.style.color = tm.length ? corTema(tm[0]) : "";
   $("#heroMes").textContent = (tm.length > 1 ? "temas de " : "tema de ") + mesNome(k);
   $("#heroFoco").textContent = p?.foco || (podeGerir() ? "Defina o tema do mês em Mais › Plano anual." : "");
-  $("#role").textContent = vistaComo ? "A ver como: " + { admin: "Coord.", write: "PF", direcao: "Direção", view: "Consulta" }[vistaComo] : sessao || demo ? role.nome : "Entrar";
+  $("#role").textContent = vistaComo ? "A ver como: " + ({ admin: "Coord.", write: "PF", direcao: "Direção", view: "Consulta" }[vistaComo] || vistaMods.join(", ")) : sessao || demo ? role.nome : "Entrar";
   const avisoEp = epocaSel ? `<div class="banner">Está a ver a época <b>${epocaSel}</b>. <button class="btn" id="epAtual">Voltar à época atual</button></div>` : "";
-  $("#banner").innerHTML = avisoEp + (vistaComo ? `<div class="banner">Está a ver a app como <b>${VISTAS[vistaComo]}</b>. <button class="btn" id="sairVista">Voltar à coordenação</button></div>` : demo ? `<div class="banner">${window.EM_SIM_TEXTO || "Modo demonstração: a app ainda não está ligada à base de dados."}</div>` : !sessao ? `<div class="banner">Está a ver em modo de consulta. Equipa técnica: toque em <b>Entrar</b>.</div>` : "");
+  $("#banner").innerHTML = avisoEp + (vistaComo ? `<div class="banner">Está a ver a app como <b>${vistaComo === "modalidade" ? "responsável de " + esc(vistaMods.join(", ")) : VISTAS[vistaComo]}</b>. <button class="btn" id="sairVista">Voltar à coordenação</button></div>` : demo ? `<div class="banner">${window.EM_SIM_TEXTO || "Modo demonstração: a app ainda não está ligada à base de dados."}</div>` : "");
 }
 
 // ---------- HORÁRIO: semanal fixo + alterações pontuais ----------
@@ -1572,6 +1578,10 @@ function pdfAvaliacoes(mod) {
   if (img && !img.complete) { let feito = false; const f = () => { if (!feito) { feito = true; setTimeout(imprimir, 150); } }; img.addEventListener("load", f); img.addEventListener("error", f); setTimeout(f, 2500); } else setTimeout(imprimir, 400);
 }
 function viewAvaliacoes() {
+  if (eModalidade()) return (minhasMods() || []).map(m => `<section><div class="sec-h"><h2>Avaliações · ${esc(m)}</h2></div>
+    <span class="m">Resultados de cada escalão, evolução entre momentos e tabela por atleta.</span>
+    <button class="btn" data-pdfmod="${esc(m)}" style="width:100%;margin:8px 0">⬇ Guardar em PDF</button>
+    <iframe class="relaval" title="Avaliações ${esc(m)}" srcdoc="${esc(htmlRelAval(m))}" style="width:100%;border:1px solid var(--line);border-radius:12px;background:#fff;min-height:420px" onload="try{this.style.height=(this.contentDocument.documentElement.scrollHeight+20)+'px'}catch(e){}"></iframe></section>`).join("") || `<section><div class="empty">Sem modalidade atribuída.</div></section>`;
   if (!podeEscrever()) return `<section><div class="sec-h"><h2>Avaliações</h2></div><span class="m">Resultado médio de cada equipa em cada teste. Os resultados individuais dos atletas não são públicos.</span>${Object.keys(S.avaliacoes).length ? "" : `<div class="empty">Ainda não há avaliações.</div>`}</section>${viewMetricas()}${viewEvolucao()}`;
   const equipas = sorted(EQ(), (a, b) => a.modalidade.localeCompare(b.modalidade)), TS = testes();
   if (!avalSel.equipaId || !S.equipas[avalSel.equipaId]) avalSel.equipaId = equipas[0]?.id;
@@ -1795,14 +1805,15 @@ function viewMais() {
     <div class="item"><span class="t">${sessao ? esc(sessao.user.email) + " · " + role.nome : "Modo de consulta"}</span>
       <span class="m">${role.nivel === "dono" ? "Pode editar tudo e gerir os acessos, as reuniões, os relatórios e o histórico." : role.nivel === "admin" ? "Pode editar tudo, exceto acessos, reuniões, relatórios e histórico." : role.nivel === "write" ? "Pode registar sessões, notas internas e avaliações, e ajustar horários." : role.nivel === "direcao" ? "Pode ver as sessões da semana, o registo das sessões, as avaliações e os relatórios. Não pode alterar nada." : "Pode ver o plano, os exercícios, o horário e o resumo das sessões. Contactos, notas internas e avaliações individuais só aparecem à equipa técnica."}</span>
       ${sessao && role.nivel === "view" ? `<span class="m">Se é da equipa técnica, peça ao coordenador para adicionar o seu email.</span>` : ""}
-      <div class="actions" style="justify-content:flex-start">${sessao ? `<button class="btn" id="sair">Sair</button>` : `<button class="btn primary" id="entrar">Entrar</button>`}<button class="btn" id="copiarLink">Copiar link para pais e treinadores</button></div></div>`;
+      <div class="actions" style="justify-content:flex-start">${sessao ? `<button class="btn" id="sair">Sair</button>` : `<button class="btn primary" id="entrar">Entrar</button>`}<button class="btn" id="copiarLink">Copiar link da app</button></div></div>`;
   if (eDono()) {
     html += `<div class="item"><span class="t">Equipa técnica com acesso</span>
-      <span class="m">Adicione o email da pessoa e o papel. Ela entra em Entrar › Criar conta com esse email. Pais, treinadores e direção não precisam de conta: basta o link.</span>
-      ${acessos.map(a => `<div class="row"><span>${esc(a.nome || a.id)}<br><span class="m">${esc(a.id)} · ${{ administrador: "Administrador", coordenador: "Coordenação", direcao: "Direção (só leitura)" }[a.papel] || "Preparação física"}</span></span>${a.id !== sessao?.user.email?.toLowerCase() ? `<button class="btn danger" data-rmacesso="${esc(a.id)}">Remover</button>` : ""}</div>`).join("")}
+      <span class="m">Adicione o email da pessoa e o papel. Ela entra em Entrar › Criar conta com esse email. Sem conta não se vê nada na app.</span>
+      ${acessos.map(a => `<div class="row"><span>${esc(a.nome || a.id)}<br><span class="m">${esc(a.id)} · ${(a.papel === "modalidade" ? "Modalidade: " + (a.modalidades || []).join(", ") : { administrador: "Administrador", coordenador: "Coordenação", direcao: "Direção (só leitura)" }[a.papel] || "Preparação física")}</span></span>${a.id !== sessao?.user.email?.toLowerCase() ? `<button class="btn danger" data-rmacesso="${esc(a.id)}">Remover</button>` : ""}</div>`).join("")}
       <div class="field"><label for="acEmail">Email</label><input type="email" id="acEmail" placeholder="nome@exemplo.pt"></div>
       <div class="field"><label for="acNome">Nome</label><input type="text" id="acNome"></div>
-      <div class="field"><label for="acPapel">Papel</label><select id="acPapel"><option value="preparador">Preparação física (regista e ajusta horários)</option><option value="coordenador">Coordenação (tudo, exceto acessos, reuniões, relatórios e histórico)</option><option value="direcao">Direção (vê tudo, incluindo relatórios; não edita nada)</option></select></div>
+      <div class="field"><label for="acPapel">Papel</label><select id="acPapel"><option value="preparador">Preparação física (regista e ajusta horários)</option><option value="coordenador">Coordenação (tudo, exceto acessos, reuniões, relatórios e histórico)</option><option value="direcao">Direção (vê tudo, incluindo relatórios; não edita nada)</option><option value="modalidade">Responsável de modalidade (vê só a sua modalidade, não edita)</option></select></div>
+      <div class="field" id="acModsBox" hidden><span class="lbl">Modalidade</span>${modalidades().map(m => `<label class="row" style="justify-content:flex-start;gap:8px;text-transform:none;letter-spacing:0;font-weight:400;font-size:15px;color:inherit"><input type="checkbox" class="acMod" value="${esc(m)}"> ${esc(m)}</label>`).join("")}</div>
       <button class="btn primary" id="acAdd">Dar acesso</button></div>`;
     if (Object.values(S.sessoes).some(s => s.exemplo)) html += `<button class="btn danger" id="limparEx">Apagar sessões de exemplo</button>`;
   }
@@ -1817,7 +1828,7 @@ function viewMais() {
     ["temas", "Temas", "Saltar, gatinhar, empurrar, puxar e outros", viewGerirTemas()],
     ["historico", "Histórico", "Quem registou ou alterou o quê", viewHistorico()],
     ["epoca", "Época", "Ver outras épocas ou preparar a seguinte", viewEpocas()],
-    ["acessos", "Conta e acessos", sessao ? "Sair, link para pais e treinadores" + (eDono() ? ", acessos" : "") : "Entrar, link para pais e treinadores", html]
+    ["acessos", "Conta e acessos", sessao ? "Sair, link da app" + (eDono() ? ", acessos" : "") : "Entrar, link da app", html]
   ].filter(x => x[3]);
   const sel = partes.find(x => x[0] === maisSec);
   if (sel) return `<button class="btn ghost" data-mais="" style="margin-top:14px">‹ Mais</button>` + sel[3];
@@ -2306,10 +2317,31 @@ function render() {
   if (!tabs.includes(tab)) tab = tabs[0];
   renderHeader();
   const v = { mes: viewMes, temas: viewTemas, relatorio: viewRelatorio, hoje: viewHoje, sessoes: viewSessoes, exercicios: viewExercicios, avaliacoes: viewAvaliacoes, mais: viewMais }[tab];
-  $("#view").innerHTML = v();
+  const fechado = !demo && nivel() === "view";
+  document.querySelector("nav.tabs").hidden = fechado;
+  ["#heroTema", "#heroMes", "#heroFoco"].forEach(q => { const x = $(q); if (x) x.style.display = fechado ? "none" : ""; });
+  $("#view").innerHTML = fechado ? viewEntrada() : comFiltroModalidade(v);
   aplicarProcuraEx();
   requestAnimationFrame(() => document.querySelectorAll("#view textarea").forEach(crescer));
   document.querySelectorAll("nav.tabs button").forEach(b => b.dataset.tab === tab ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
+}
+// Sem conta não se vê nada: só o ecrã de entrada
+function viewEntrada() {
+  return `<section><div class="item" style="text-align:center;padding:22px 16px">
+    <span class="t" style="font-size:18px">Escola de Movimento</span>
+    <span class="m" style="margin:6px 0 14px">${sessao ? `Entrou como <b>${esc(sessao.user.email)}</b>, mas este email ainda não tem acesso. Peça ao João Cancela para o adicionar.` : "Para ver a app, entre com o email que lhe foi dado acesso. Na primeira vez, toque em Criar conta e escolha uma password."}</span>
+    <div class="actions" style="justify-content:center">${sessao ? `<button class="btn" id="sair">Sair</button>` : `<button class="btn primary" id="entrar">Entrar</button>`}</div></div></section>`;
+}
+// Responsável de modalidade: só as equipas, sessões, avaliações e atletas da sua modalidade
+// (na base de dados isto é garantido pelas permissões; aqui serve para a pré-visualização do administrador)
+function comFiltroModalidade(v) {
+  const ms = minhasMods(); if (!ms) return v();
+  const orig = {}, eqOk = id => ms.includes(S.equipas[id]?.modalidade);
+  const filtra = (col, f) => { orig[col] = S[col]; S[col] = Object.fromEntries(Object.entries(S[col]).filter(([id, x]) => f(id, x))); };
+  filtra("sessoes", (id, x) => eqOk(x.equipaId)); filtra("avaliacoes", (id, x) => eqOk(x.equipaId)); filtra("atletas", (id, x) => eqOk(x.equipaId));
+  filtra("planeadas", (id, x) => eqOk(x.equipaId || id.replace(/_[^_]*$/, ""))); filtra("alteracoes", (id, x) => eqOk(x.equipaId || id.replace(/_[^_]*$/, "")));
+  filtra("notas", () => false); filtra("pessoas", () => false); filtra("equipas", (id, x) => ms.includes(x.modalidade));
+  try { return v(); } finally { Object.assign(S, orig); }
 }
 function irPara(t) { if (t === "mais") maisSec = null; tab = t; try { localStorage.setItem("em_tab", t); } catch (e) {} render(); scrollTo(0, 0); }
 document.querySelector("nav.tabs").addEventListener("click", e => { const b = e.target.closest("button"); if (b) irPara(b.dataset.tab); });
@@ -2380,12 +2412,15 @@ $("#view").addEventListener("click", e => {
   if (e.target.id === "relCopiar") { const t = textoRelatorio(); try { navigator.clipboard.writeText(t).then(() => toast("Relatório copiado"), () => abrirFolha(`<h2>Relatório</h2><textarea style="min-height:300px">${esc(t)}</textarea><div class="actions"><button class="btn" data-close>Fechar</button></div>`)); } catch (err) { abrirFolha(`<h2>Relatório</h2><textarea style="min-height:300px">${esc(t)}</textarea><div class="actions"><button class="btn" data-close>Fechar</button></div>`); } return; }
   if (e.target.id === "entrar") return formLogin();
   if (e.target.id === "sair") { sb.auth.signOut(); return; }
+  if (e.target.dataset?.pdfmod) return pdfAvaliacoes(e.target.dataset.pdfmod);
   if (e.target.id === "copiarLink") { const u = location.origin + location.pathname; try { navigator.clipboard.writeText(u).then(() => toast("Link copiado"), () => toast(u)); } catch (err) { toast(u); } return; }
   if (e.target.id === "acAdd") {
     const email = $("#acEmail").value.trim().toLowerCase();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return toast("Escreva um email válido");
     (async () => {
-      const { error } = await sb.from("acessos").upsert({ id: email, papel: $("#acPapel").value, nome: $("#acNome").value.trim() });
+      const papel = $("#acPapel").value, mods = [...document.querySelectorAll(".acMod:checked")].map(x => x.value);
+      if (papel === "modalidade" && !mods.length) return toast("Escolha a modalidade");
+      const { error } = await sb.from("acessos").upsert({ id: email, papel, nome: $("#acNome").value.trim(), ...(papel === "modalidade" || mods.length ? { modalidades: papel === "modalidade" ? mods : [] } : {}) });
       if (error) return toast("Não foi possível dar acesso: " + erroPT(error));
       await carregar("acessos"); render(); toast("Acesso dado a " + email);
     })();
@@ -2466,6 +2501,7 @@ function formLogin() {
   });
 }
 
+document.addEventListener("change", e => { if (e.target.id === "acPapel") { const b = $("#acModsBox"); if (b) b.hidden = e.target.value !== "modalidade"; } });
 // ---------- arranque ----------
 let meuId = null, meuEmail = "", temTarefas = false;
 const COLS_PUBLICAS = ["equipas", "exercicios", "plano", "sessoes", "alteracoes", "avaliacoes"];
@@ -2474,12 +2510,12 @@ S.acessos = {};
 async function carregar(col) {
   const out = {};
   for (let de = 0; ; de += 1000) {
-    const { data, error } = await sb.from(col).select(col === "acessos" ? "id,papel,nome" : "id,data").range(de, de + 999);
+    const { data, error } = await sb.from(col).select(col === "acessos" ? "*" : "id,data").range(de, de + 999);
     if (error && col === "tarefas") { console.warn("Tabela tarefas ainda não existe", error); temTarefas = false; return; }
     if (col === "tarefas") temTarefas = true;
     if (error) { console.error("Erro ao carregar " + col, error); toast("Não foi possível carregar os dados: " + erroPT(error)); break; }
     if (!data) break;
-    data.forEach(r => out[r.id] = col === "acessos" ? { papel: r.papel, nome: r.nome } : r.data);
+    data.forEach(r => out[r.id] = col === "acessos" ? { papel: r.papel, nome: r.nome, modalidades: r.modalidades || [] } : r.data);
     if (data.length < 1000) break;
   }
   S[col] = out;
@@ -2487,15 +2523,18 @@ async function carregar(col) {
 async function definirPapel() {
   role = { nivel: "view", nome: "Consulta" }; meuId = sessao?.user?.id || null; meuEmail = (sessao?.user?.email || "").toLowerCase();
   if (!sessao) return;
-  const { data } = await sb.from("acessos").select("papel").eq("id", sessao.user.email.toLowerCase()).maybeSingle();
+  const { data } = await sb.from("acessos").select("*").eq("id", sessao.user.email.toLowerCase()).maybeSingle();
   if (data?.papel === "administrador") role = { nivel: "dono", nome: "Administrador" };
   else if (data?.papel === "coordenador") role = { nivel: "admin", nome: "Coordenação" };
   else if (data?.papel === "preparador") role = { nivel: "write", nome: "Preparação física" };
   else if (data?.papel === "direcao") role = { nivel: "direcao", nome: "Direção" };
+  else if (data?.papel === "modalidade") role = { nivel: "modalidade", nome: (data.modalidades || []).join(", ") || "Modalidade", mods: data.modalidades || [] };
 }
 async function carregarTudo() {
   await definirPapel();
-  const cols = COLS_PUBLICAS.concat(role.nivel !== "view" ? COLS_EQUIPA.concat("tarefas") : []).concat(role.nivel === "dono" ? ["acessos", "reunioes"] : []);
+  const cols = role.nivel === "view" ? [] : role.nivel === "modalidade" ? COLS_PUBLICAS.concat(["atletas", "planos", "planeadas", "semanas", "material"])
+    : COLS_PUBLICAS.concat(COLS_EQUIPA, "tarefas").concat(role.nivel === "dono" ? ["acessos", "reunioes"] : []);
+  COLS_PUBLICAS.forEach(c => { if (!cols.includes(c)) S[c] = {}; });
   COLS_EQUIPA.concat(["acessos", "reunioes", "tarefas"]).forEach(c => { if (!cols.includes(c)) S[c] = {}; });
   await Promise.all(cols.map(carregar).concat(carregarHistorico()));
   render(); avisarTarefas();
