@@ -380,7 +380,7 @@ function renderHeader() {
   h.style.color = tm.length ? corTema(tm[0]) : "";
   $("#heroMes").textContent = (tm.length > 1 ? "temas de " : "tema de ") + mesNome(k);
   $("#heroFoco").textContent = p?.foco || (podeGerir() ? "Defina o tema do mês em Mais › Plano anual." : "");
-  $("#role").textContent = vistaComo ? "A ver como: " + ({ admin: "Coord.", write: "PF", direcao: "Direção", view: "Consulta" }[vistaComo] || vistaMods.join(", ")) : sessao || demo ? role.nome : "Entrar";
+  $("#role").textContent = vistaComo === "modalidade" ? vistaMods.join(", ") : vistaComo ? "A ver como: " + ({ admin: "Coord.", write: "PF", direcao: "Direção", view: "Consulta" }[vistaComo] || vistaMods.join(", ")) : sessao || demo ? role.nome : "Entrar";
   const avisoEp = epocaSel ? `<div class="banner">Está a ver a época <b>${epocaSel}</b>. <button class="btn" id="epAtual">Voltar à época atual</button></div>` : "";
   $("#banner").innerHTML = avisoEp + (vistaComo ? `<div class="banner">Está a ver a app como <b>${vistaComo === "modalidade" ? "responsável de " + esc(vistaMods.join(", ")) : VISTAS[vistaComo]}</b>. <button class="btn" id="sairVista">Voltar à coordenação</button></div>` : demo ? `<div class="banner">${window.EM_SIM_TEXTO || "Modo demonstração: a app ainda não está ligada à base de dados."}</div>` : "");
 }
