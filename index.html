@@ -382,7 +382,8 @@ function renderHeader() {
   $("#heroFoco").textContent = p?.foco || (podeGerir() ? "Defina o tema do mês em Mais › Plano anual." : "");
   $("#role").textContent = vistaComo === "modalidade" ? vistaMods.join(", ") : vistaComo ? "A ver como: " + ({ admin: "Coord.", write: "PF", direcao: "Direção", view: "Consulta" }[vistaComo] || vistaMods.join(", ")) : sessao || demo ? role.nome : "Entrar";
   const avisoEp = epocaSel ? `<div class="banner">Está a ver a época <b>${epocaSel}</b>. <button class="btn" id="epAtual">Voltar à época atual</button></div>` : "";
-  $("#banner").innerHTML = avisoEp + (vistaComo ? `<div class="banner">Está a ver a app como <b>${vistaComo === "modalidade" ? "responsável de " + esc(vistaMods.join(", ")) : VISTAS[vistaComo]}</b>. <button class="btn" id="sairVista">Voltar à coordenação</button></div>` : demo ? `<div class="banner">${window.EM_SIM_TEXTO || "Modo demonstração: a app ainda não está ligada à base de dados."}</div>` : "");
+  const avisoLig = semLigacao && emCopia ? `<div class="banner" style="border-color:var(--warn,#c9922e)"><b>Sem ligação ao servidor.</b> ${emCopia ? `Está a ver os dados guardados a ${new Date(emCopia).toLocaleString("pt-PT", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}. Não registe nada até voltar a ligação.` : "Tente daqui a pouco."} <button class="btn" id="tentarDeNovo">Tentar outra vez</button></div>` : "";
+  $("#banner").innerHTML = avisoLig + avisoEp + (vistaComo ? `<div class="banner">Está a ver a app como <b>${vistaComo === "modalidade" ? "responsável de " + esc(vistaMods.join(", ")) : VISTAS[vistaComo]}</b>. <button class="btn" id="sairVista">Voltar à coordenação</button></div>` : demo ? `<div class="banner">${window.EM_SIM_TEXTO || "Modo demonstração: a app ainda não está ligada à base de dados."}</div>` : "");
 }
 
 // ---------- HORÁRIO: semanal fixo + alterações pontuais ----------
@@ -2308,7 +2309,9 @@ function abrirFolha(html) {
 function fecharFolha() { $("#sheet")?.remove(); }
 document.addEventListener("keydown", e => { if (e.key === "Escape") fecharFolha(); });
 document.getElementById("banner").addEventListener("click", e => { if (e.target.id === "sairVista") { vistaComo = null; tab = "hoje"; render(); }
-  if (e.target.id === "epAtual") { epocaSel = null; render(); } });
+  if (e.target.id === "epAtual") { epocaSel = null; render(); }
+  if (e.target.id === "tentarDeNovo") { toast("A tentar ligar…"); carregarTudo(); } });
+$("#view").addEventListener("click", e => { if (e.target.id === "tentarDeNovo") { toast("A tentar ligar…"); carregarTudo(); } });
 
 // ---------- render e eventos ----------
 function render() {
@@ -2318,7 +2321,8 @@ function render() {
   if (!tabs.includes(tab)) tab = tabs[0];
   renderHeader();
   const v = { mes: viewMes, temas: viewTemas, relatorio: viewRelatorio, hoje: viewHoje, sessoes: viewSessoes, exercicios: viewExercicios, avaliacoes: viewAvaliacoes, mais: viewMais }[tab];
-  const fechado = !demo && nivel() === "view";
+  const fechado = !demo && nivel() === "view" && !semLigacao;
+  if (semLigacao && !emCopia) { document.querySelector("nav.tabs").hidden = true; $("#view").innerHTML = viewSemLigacao(); return; }
   document.querySelector("nav.tabs").hidden = fechado;
   ["#heroTema", "#heroMes", "#heroFoco"].forEach(q => { const x = $(q); if (x) x.style.display = fechado ? "none" : ""; });
   $("#view").innerHTML = fechado ? viewEntrada() : comFiltroModalidade(v);
@@ -2412,7 +2416,7 @@ $("#view").addEventListener("click", e => {
   if (mt) { const id = mt.dataset.minha, t = { ...S.tarefas[id] }; t.feito = mt.checked; t.mudouEm = Date.now(); t.feitoEm = t.feito ? Date.now() : null; t.feitoPor = t.feito ? meuEmail : null; guardar("tarefas", id, t).then(() => toast(t.feito ? "Tarefa concluída. O João vai ver." : "Tarefa reaberta"), () => {}); return; }
   if (e.target.id === "relCopiar") { const t = textoRelatorio(); try { navigator.clipboard.writeText(t).then(() => toast("Relatório copiado"), () => abrirFolha(`<h2>Relatório</h2><textarea style="min-height:300px">${esc(t)}</textarea><div class="actions"><button class="btn" data-close>Fechar</button></div>`)); } catch (err) { abrirFolha(`<h2>Relatório</h2><textarea style="min-height:300px">${esc(t)}</textarea><div class="actions"><button class="btn" data-close>Fechar</button></div>`); } return; }
   if (e.target.id === "entrar") return formLogin();
-  if (e.target.id === "sair") { sb.auth.signOut(); return; }
+  if (e.target.id === "sair") { try { localStorage.removeItem(COPIA); } catch (err) {} sb.auth.signOut(); return; }
   if (e.target.dataset?.pdfmod) return pdfAvaliacoes(e.target.dataset.pdfmod);
   if (e.target.id === "copiarLink") { const u = location.origin + location.pathname; try { navigator.clipboard.writeText(u).then(() => toast("Link copiado"), () => toast(u)); } catch (err) { toast(u); } return; }
   if (e.target.id === "acAdd") {
@@ -2477,7 +2481,7 @@ function carregarDemo() {
 // ---------- login ----------
 function formLogin() {
   const el = abrirFolha(`<h2>Entrar</h2>
-    <span class="m">Só para a equipa técnica. Pais, treinadores e direção podem ver tudo sem entrar.</span>
+    <span class="m">Entre com o email a que foi dado acesso.</span>
     <div class="field"><label for="lEmail">Email</label><input type="email" id="lEmail" autocomplete="email"></div>
     <div class="field"><label for="lPass">Password</label><input type="password" id="lPass" autocomplete="current-password"></div>
     <p class="m" id="lMsg" role="status"></p>
@@ -2488,7 +2492,7 @@ function formLogin() {
   $("#lOk", el).addEventListener("click", async () => {
     msg("A entrar…");
     const { error } = await sb.auth.signInWithPassword(dados());
-    if (error) return msg(/invalid/i.test(error.message) ? "Email ou password errados." : /confirm/i.test(error.message) ? "Conta por confirmar. Fale com o coordenador." : "Não foi possível entrar. Tente outra vez.");
+    if (error) return msg(/invalid/i.test(error.message) ? "Email ou password errados." : /confirm/i.test(error.message) ? "Conta por confirmar. Fale com o coordenador." : /fetch|network|failed|5\d\d/i.test(error.message + " " + (error.status || "")) ? "Sem ligação ao servidor. Tente daqui a pouco." : "Não foi possível entrar. Tente outra vez.");
     fecharFolha(); toast("Entrou");
   });
   $("#lNova", el).addEventListener("click", async () => {
@@ -2514,7 +2518,7 @@ async function carregar(col) {
     const { data, error } = await sb.from(col).select(col === "acessos" ? "*" : "id,data").range(de, de + 999);
     if (error && col === "tarefas") { console.warn("Tabela tarefas ainda não existe", error); temTarefas = false; return; }
     if (col === "tarefas") temTarefas = true;
-    if (error) { console.error("Erro ao carregar " + col, error); toast("Não foi possível carregar os dados: " + erroPT(error)); break; }
+    if (error) { console.error("Erro ao carregar " + col, error); semLigacao = true; return; }
     if (!data) break;
     data.forEach(r => out[r.id] = col === "acessos" ? { papel: r.papel, nome: r.nome, modalidades: r.modalidades || [] } : r.data);
     if (data.length < 1000) break;
@@ -2524,20 +2528,43 @@ async function carregar(col) {
 async function definirPapel() {
   role = { nivel: "view", nome: "Consulta" }; meuId = sessao?.user?.id || null; meuEmail = (sessao?.user?.email || "").toLowerCase();
   if (!sessao) return;
-  const { data } = await sb.from("acessos").select("*").eq("id", sessao.user.email.toLowerCase()).maybeSingle();
+  let data = null, error = null;
+  try { ({ data, error } = await sb.from("acessos").select("*").eq("id", sessao.user.email.toLowerCase()).maybeSingle()); } catch (e) { error = e; }
+  if (error) { semLigacao = true; return; }
   if (data?.papel === "administrador") role = { nivel: "dono", nome: "Administrador" };
   else if (data?.papel === "coordenador") role = { nivel: "admin", nome: "Coordenação" };
   else if (data?.papel === "preparador") role = { nivel: "write", nome: "Preparação física" };
   else if (data?.papel === "direcao") role = { nivel: "direcao", nome: "Direção" };
   else if (data?.papel === "modalidade") role = { nivel: "modalidade", nome: (data.modalidades || []).join(", ") || "Modalidade", mods: data.modalidades || [] };
 }
+// Sem ligação ao servidor: usa a última cópia guardada neste telemóvel (só uma, substituída sempre que a app carrega com ligação)
+let semLigacao = false, emCopia = null, tRetry = null;
+const COPIA = "em_copia";
+function guardarCopia(cols) {
+  try { localStorage.setItem(COPIA, JSON.stringify({ email: meuEmail, role, em: Date.now(), S: Object.fromEntries(cols.map(c => [c, S[c]])) })); } catch (e) { console.warn("Cópia não guardada", e); }
+}
+function usarCopia() {
+  let c = null; try { c = JSON.parse(localStorage.getItem(COPIA) || "null"); } catch (e) {}
+  if (c && c.email === meuEmail && c.S) { role = c.role; Object.assign(S, c.S); emCopia = c.em; } else emCopia = null;
+  clearTimeout(tRetry); tRetry = setTimeout(carregarTudo, 60000); // tenta outra vez daqui a 1 minuto
+  render();
+}
+function viewSemLigacao() {
+  return `<section><div class="item" style="text-align:center;padding:22px 16px"><span class="t" style="font-size:18px">Sem ligação</span>
+    <span class="m" style="margin:6px 0 14px">Não foi possível ligar ao servidor. Tente daqui a pouco. A app tenta outra vez sozinha.</span>
+    <div class="actions" style="justify-content:center"><button class="btn primary" id="tentarDeNovo">Tentar outra vez</button></div></div></section>`;
+}
 async function carregarTudo() {
+  semLigacao = false; clearTimeout(tRetry);
   await definirPapel();
+  if (semLigacao) return usarCopia();
   const cols = role.nivel === "view" ? [] : role.nivel === "modalidade" ? COLS_PUBLICAS.concat(["atletas", "planos", "planeadas", "semanas", "material"])
     : COLS_PUBLICAS.concat(COLS_EQUIPA, "tarefas").concat(role.nivel === "dono" ? ["acessos", "reunioes"] : []);
   COLS_PUBLICAS.forEach(c => { if (!cols.includes(c)) S[c] = {}; });
   COLS_EQUIPA.concat(["acessos", "reunioes", "tarefas"]).forEach(c => { if (!cols.includes(c)) S[c] = {}; });
-  await Promise.all(cols.map(carregar).concat(carregarHistorico()));
+  await Promise.all(cols.map(c => carregar(c).catch(e => { console.error("Erro ao carregar " + c, e); semLigacao = true; })).concat(carregarHistorico().catch(() => {})));
+  if (semLigacao) return usarCopia();
+  emCopia = null; if (sessao) guardarCopia(cols);
   render(); avisarTarefas();
 }
 try { const t = localStorage.getItem("em_tab"); if (t) tab = t; } catch (e) {}
