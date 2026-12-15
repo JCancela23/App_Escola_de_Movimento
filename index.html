@@ -1818,10 +1818,12 @@ function viewMais() {
       <div class="actions" style="justify-content:flex-start">${sessao ? `<button class="btn" id="sair">Sair</button>` : `<button class="btn primary" id="entrar">Entrar</button>`}<button class="btn" id="copiarLink">Copiar link da app</button></div></div>`;
   if (eDono()) {
     html += `<div class="item"><span class="t">Equipa técnica com acesso</span>
-      <span class="m">Adicione o email da pessoa e o papel. Ela entra em Entrar › Criar conta com esse email. Sem conta não se vê nada na app.</span>
-      ${acessos.map(a => `<div class="row"><span>${esc(a.nome || a.id)}<br><span class="m">${esc(a.id)} · ${(a.papel === "modalidade" ? "Modalidade: " + (a.modalidades || []).join(", ") : { administrador: "Administrador", coordenador: "Coordenação", direcao: "Direção (só leitura)" }[a.papel] || "Preparação física")}</span></span>${a.id !== sessao?.user.email?.toLowerCase() ? `<button class="btn danger" data-rmacesso="${esc(a.id)}">Remover</button>` : ""}</div>`).join("")}
+      <span class="m">Escolha a pessoa da lista (Mais › Pessoas) ou escreva os dados de outra. Ela entra em Entrar › Criar conta com esse email. Sem conta não se vê nada na app.</span>
+      ${acessos.map(a => `<div class="row"><span>${esc(a.nome || a.id)}${pessoaDoEmail(a.id)?.funcao ? ` <span class="m">· ${esc(pessoaDoEmail(a.id).funcao)}</span>` : ""}<br><span class="m">${esc(a.id)} · ${(a.papel === "modalidade" ? "Modalidade: " + (a.modalidades || []).join(", ") : { administrador: "Administrador", coordenador: "Coordenação", direcao: "Direção (só leitura)" }[a.papel] || "Preparação física")}</span></span>${a.id !== sessao?.user.email?.toLowerCase() ? `<button class="btn danger" data-rmacesso="${esc(a.id)}">Remover</button>` : ""}</div>`).join("")}
+      <div class="field"><label for="acPessoa">Pessoa</label><select id="acPessoa"><option value="">— Escolher da lista —</option>${sorted(S.pessoas, (a, b) => (a.nome || "").localeCompare(b.nome || "")).filter(p => !acessos.some(a => a.id === (p.email || "").trim().toLowerCase())).map(p => `<option value="${esc(p.id)}">${esc(p.nome)} · ${esc(p.funcao || "")}${p.modalidade ? " · " + esc(p.modalidade) : ""}${p.email ? "" : " (sem email)"}</option>`).join("")}<option value="_outra">Outra pessoa (não está na lista)</option></select></div>
       <div class="field"><label for="acEmail">Email</label><input type="email" id="acEmail" placeholder="nome@exemplo.pt"></div>
       <div class="field"><label for="acNome">Nome</label><input type="text" id="acNome"></div>
+      <div class="field" id="acFuncBox" hidden><label for="acFunc">Função</label><select id="acFunc">${FUNCOES.map(f => `<option>${esc(f)}</option>`).join("")}</select><span class="m">Fica também guardada em Mais › Pessoas.</span></div>
       <div class="field"><label for="acPapel">Papel</label><select id="acPapel"><option value="preparador">Preparação física (regista e ajusta horários)</option><option value="coordenador">Coordenação (tudo, exceto acessos, reuniões, relatórios e histórico)</option><option value="direcao">Direção (vê tudo, incluindo relatórios; não edita nada)</option><option value="modalidade">Responsável de modalidade (vê só a sua modalidade, não edita)</option></select></div>
       <div class="field" id="acModsBox" hidden><span class="lbl">Modalidade</span>${modalidades().map(m => `<label class="row" style="justify-content:flex-start;gap:8px;text-transform:none;letter-spacing:0;font-weight:400;font-size:15px;color:inherit"><input type="checkbox" class="acMod" value="${esc(m)}"> ${esc(m)}</label>`).join("")}</div>
       <button class="btn primary" id="acAdd">Dar acesso</button></div>`;
@@ -2434,6 +2436,12 @@ $("#view").addEventListener("click", e => {
     (async () => {
       const papel = $("#acPapel").value, mods = [...document.querySelectorAll(".acMod:checked")].map(x => x.value);
       if (papel === "modalidade" && !mods.length) return toast("Escolha a modalidade");
+      const pSel = S.pessoas[$("#acPessoa")?.value];
+      if (pSel && !pSel.email) await guardar("pessoas", $("#acPessoa").value, { ...pSel, email }).catch(() => {});
+      if ($("#acPessoa")?.value === "_outra" && !pessoaDoEmail(email)) {
+        const mod = papel === "modalidade" ? mods.join(", ") : "";
+        await guardar("pessoas", novoId("p"), { nome: $("#acNome").value.trim() || email, funcao: $("#acFunc").value, modalidade: mod, telefone: "", email, notas: "" }).catch(() => {});
+      }
       const { error } = await sb.from("acessos").upsert({ id: email, papel, nome: $("#acNome").value.trim(), ...(papel === "modalidade" || mods.length ? { modalidades: papel === "modalidade" ? mods : [] } : {}) });
       if (error) return toast("Não foi possível dar acesso: " + erroPT(error));
       await carregar("acessos"); render(); toast("Acesso dado a " + email);
@@ -2515,7 +2523,21 @@ function formLogin() {
   });
 }
 
-document.addEventListener("change", e => { if (e.target.id === "acPapel") { const b = $("#acModsBox"); if (b) b.hidden = e.target.value !== "modalidade"; } });
+document.addEventListener("change", e => {
+  if (e.target.id === "acPapel") { const b = $("#acModsBox"); if (b) b.hidden = e.target.value !== "modalidade"; }
+  if (e.target.id === "acPessoa") {
+    const v = e.target.value, p = S.pessoas[v]; $("#acFuncBox").hidden = v !== "_outra";
+    if (v === "_outra") { $("#acEmail").value = ""; $("#acNome").value = ""; $("#acFunc").value = "Treinador"; $("#acPapel").value = "modalidade"; $("#acModsBox").hidden = false; document.querySelectorAll(".acMod").forEach(c => c.checked = false); $("#acEmail").focus(); return; }
+    if (!p) return;
+    $("#acEmail").value = p.email || ""; $("#acNome").value = p.nome || "";
+    const papel = /dire/i.test(p.funcao) ? "direcao" : /preparador/i.test(p.funcao) ? "preparador" : p.funcao === "Coordenador" ? "coordenador" : "modalidade";
+    $("#acPapel").value = papel; $("#acModsBox").hidden = papel !== "modalidade";
+    const n = t => normal(t).split(/\s+/)[0];
+    document.querySelectorAll(".acMod").forEach(c => c.checked = !!p.modalidade && n(c.value) === n(p.modalidade));
+    if (!p.email) toast("Esta pessoa não tem email. Escreva-o aqui ou em Mais › Pessoas.");
+  }
+});
+function pessoaDoEmail(email) { const e = (email || "").trim().toLowerCase(); return e ? Object.values(S.pessoas).find(p => (p.email || "").trim().toLowerCase() === e) : null; }
 // ---------- arranque ----------
 let meuId = null, meuEmail = "", temTarefas = false;
 const COLS_PUBLICAS = ["equipas", "exercicios", "plano", "sessoes", "alteracoes", "avaliacoes"];
