@@ -320,7 +320,7 @@ function chipTema(t) { return [].concat(t || []).filter(x => TEMAS[x]).map(x => 
 let vistaComo = null; // a coordenação pode pré-visualizar as outras maneiras
 // Administrador (só o João): também Acessos, Reuniões, Relatórios e Histórico
 const VISTAS = { dono: "Administrador", admin: "Coordenação", write: "Preparador físico", direcao: "Direção (só leitura)", modalidade: "Responsável de modalidade (só a sua)" };
-let vistaMods = []; // modalidades escolhidas ao pré-visualizar o papel "modalidade"
+let vistaMods = [], avalModDir = null; // modalidades escolhidas ao pré-visualizar o papel "modalidade"
 const minhasMods = () => nivel() !== "modalidade" ? null : vistaComo ? vistaMods : (role.mods || []);
 const nivel = () => role.nivel === "dono" && vistaComo ? vistaComo : role.nivel;
 const podeEscrever = () => !["view", "direcao", "modalidade"].includes(nivel());
@@ -1580,6 +1580,14 @@ function pdfAvaliacoes(mod) {
   if (img && !img.complete) { let feito = false; const f = () => { if (!feito) { feito = true; setTimeout(imprimir, 150); } }; img.addEventListener("load", f); img.addEventListener("error", f); setTimeout(f, 2500); } else setTimeout(imprimir, 400);
 }
 function viewAvaliacoes() {
+  if (eDirecao()) {
+    const ms = modalidades().filter(m => Object.values(S.avaliacoes).some(x => S.equipas[x.equipaId]?.modalidade === m));
+    if (!ms.length) return `<section><div class="sec-h"><h2>Avaliações</h2></div><div class="empty">Ainda não há avaliações.</div></section>`;
+    if (!ms.includes(avalModDir)) avalModDir = ms[0];
+    return `<section><div class="sec-h"><h2>Avaliações</h2></div><span class="m">Escolha a modalidade. Resultados de cada escalão, evolução entre momentos e tabela por atleta.</span>
+      <div class="filters" role="group" aria-label="Modalidade">${ms.map(m => `<button data-avmod="${esc(m)}" aria-pressed="${m === avalModDir}">${esc(m)}</button>`).join("")}</div>
+      <iframe class="relaval" title="Avaliações ${esc(avalModDir)}" srcdoc="${esc(htmlRelAval(avalModDir))}" style="width:100%;border:1px solid var(--line);border-radius:12px;background:#fff;min-height:420px;margin-top:8px" onload="try{this.style.height=(this.contentDocument.documentElement.scrollHeight+20)+'px'}catch(e){}"></iframe></section>`;
+  }
   if (eModalidade()) return (minhasMods() || []).map(m => `<section><div class="sec-h"><h2>Avaliações · ${esc(m)}</h2></div>
     <span class="m">Resultados de cada escalão, evolução entre momentos e tabela por atleta.</span>
     <button class="btn" data-pdfmod="${esc(m)}" style="width:100%;margin:8px 0">⬇ Guardar em PDF</button>
@@ -2355,6 +2363,7 @@ $("#view").addEventListener("click", e => {
   const sbx = e.target.closest("[data-sub]"); if (sbx) { subExe = sbx.dataset.sub; return render(); }
   const ft = e.target.closest("[data-ftema]"); if (ft) { filtroTema = ft.dataset.ftema; return render(); }
   const fe = e.target.closest("[data-feq]"); if (fe) { filtroEquipa = fe.dataset.feq; return render(); }
+  const am = e.target.closest("[data-avmod]"); if (am) { avalModDir = am.dataset.avmod; return render(); }
   const sc = e.target.closest(".scale button");
   if (sc) {
     const aid = sc.parentElement.dataset.atleta, n = +sc.dataset.n;
